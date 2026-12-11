@@ -1,8 +1,18 @@
 accession_id: EMPIAR-12104
-regions:
-  - name: Control_TS_006
-    metadata_file: Control/metadata/mdocs_modified/TS_006.mdoc
-    tomogram_file_pattern: Control/tomograms/TS_006_aretomo.mrc
-    tilt_series_file_pattern: Control/metadata/TS_006.st
-    movie_stack_file_pattern: Control/frames/TS_006_{}_{}.tif
-    movie_stack_filter_pattern: TS_006_{}_{}.tif
+specimens:
+  # Glucose control: 4 tilt series
+  - name: Control_TS_{id}
+    frames: data/Control/frames/TS_{id}_*.tif
+    metadata: data/Control/frames/mdocs_ori/TS_{id}.mdoc
+    tilt_series: data/Control/metadata/TS_{id}.st
+    tilt_angles: data/Control/metadata/TS_{id}.rawtlt
+    tomogram: data/Control/tomograms/TS_{id}_aretomo.mrc
+    segmentation: data/Control/labels/TS_{id}.mrc
+  # Acute glucose starvation: 10 tilt series, whose files are named differently
+  - name: Starved_TS_{id}
+    frames: data/Acute_glucose_starvation/frames/TS_{id}_*.tif
+    metadata: data/Acute_glucose_starvation/frames/mdocs_ori/TS_{id}.mrc.mdoc
+    tilt_series: data/Acute_glucose_starvation/metadata/TS_{id}.mrc.st
+    tilt_angles: data/Acute_glucose_starvation/metadata/TS_{id}.mrc.rawtlt
+    tomogram: data/Acute_glucose_starvation/tomograms/TS_{id}.mrc_aretomo.mrc
+    segmentation: data/Acute_glucose_starvation/labels/TS_{id}.mrc.mrc

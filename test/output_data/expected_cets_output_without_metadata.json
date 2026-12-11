@@ -52,17 +52,17 @@
               "axes": [
                 {
                   "name": "default voxel axis X",
-                  "axis_unit": "voxel",
+                  "axis_unit": "pixel",
                   "axis_type": "array"
                 },
                 {
                   "name": "default voxel axis Y",
-                  "axis_unit": "voxel",
+                  "axis_unit": "pixel",
                   "axis_type": "array"
                 },
                 {
                   "name": "default voxel axis Z",
-                  "axis_unit": "voxel",
+                  "axis_unit": "pixel",
                   "axis_type": "array"
                 }
               ]

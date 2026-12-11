@@ -165,7 +165,11 @@ def create_cets_data_thumbnails(
                 region_id, 
                 cets_output_dir, 
                 region["tomograms"], 
-                region["annotations"], 
+                # Only point sets can be drawn; segmentations are images.
+                [
+                    annotation for annotation in region["annotations"] or []
+                    if annotation["annotation_type"] == "point_set_3D"
+                ] or None, 
                 thumbnail_size, 
                 projection_method.value, 
                 limit_projection, 

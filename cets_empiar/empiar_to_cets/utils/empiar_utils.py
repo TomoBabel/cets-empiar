@@ -1,116 +1,80 @@
-import json
+import ftplib
 import logging
 import os
-import parse
 import tempfile
+import time
+import urllib.error
 import urllib.request
 
-from fsspec import filesystem
 from pathlib import Path
-from typing import List
-from pydantic import BaseModel
-
-from cets_empiar.settings import get_settings
+from typing import Callable, TypeVar
 
 logger = logging.getLogger(__name__)
 
 EMPIAR_BASE_URL = "https://ftp.ebi.ac.uk/empiar/world_availability/"
+# With pauses between them that double from 1 second, up to LONGEST_PAUSE.
+CONNECTION_ATTEMPTS = 8
+LONGEST_PAUSE = 30
+
+T = TypeVar("T")
 
 
-class EMPIARFile(BaseModel, frozen=True):
-    path: Path
-    size_in_bytes: int
+def _is_temporary(error: Exception) -> bool:
+
+    if isinstance(error, (FileNotFoundError, PermissionError)):
+        return False
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code >= 500 or error.code == 429
+    return isinstance(error, (OSError, EOFError, ftplib.error_temp))
 
 
-class EMPIARFileList(BaseModel):
+def with_retries(action: Callable[[], T], description: str) -> T:
+    """
+    Call action, trying again after a pause if the connection fails. The EMPIAR
+    server refuses a share of connections at times, so one failure does not mean
+    that a file cannot be had.
+    """
 
-    files: List[EMPIARFile]
-
-
-def get_files_matching_pattern(
-    file_list: EMPIARFileList, 
-    file_pattern: str
-) -> list[str]:
-
-    selected_file_references = []
-    for file in file_list.files:
-        result = parse.parse(file_pattern, str(file.path))
-        if result is not None:
-            selected_file_references.append(str(file.path))
-
-    if len(selected_file_references) == 0:
-        raise ValueError(f"No files found matching pattern: {file_pattern}")
-    
-    logger.info(f"Found {len(selected_file_references)} file references matching pattern {file_pattern}")
-
-    return selected_file_references
+    for attempt in range(1, CONNECTION_ATTEMPTS + 1):
+        try:
+            return action()
+        except Exception as error:
+            if attempt == CONNECTION_ATTEMPTS or not _is_temporary(error):
+                raise
+            pause = min(2 ** (attempt - 1), LONGEST_PAUSE)
+            logger.warning(f"{description} failed ({error}). Trying again in {pause}s.")
+            time.sleep(pause)
 
 
-def get_list_of_empiar_files(
-    accession_no: str
-) -> EMPIARFileList:
-
-    ftp_fs = filesystem('ftp', host='ftp.ebi.ac.uk')
-    root_path = f"/empiar/world_availability/{accession_no}/data"
-
-    empiar_files = []
-
-    for dirpath, dirnames, filenames in ftp_fs.walk:
-        for filename in filenames:
-
-            full_path = f"{dirpath}/{filename}"
-            file_info = ftp_fs.info(full_path)
-            
-            relpath = Path(dirpath).relative_to(root_path)
-            
-            empiar_file = EMPIARFile(
-                path=relpath / filename,
-                size_in_bytes=file_info['size']
-            )
-            empiar_files.append(empiar_file)
-
-    return EMPIARFileList(files=empiar_files)
+def _entry_number(accession_id: str) -> str:
+    return accession_id.split("-")[1]
 
 
-def get_files_for_empiar_entry_cached(
-    accession_id: str
-) -> EMPIARFileList:
-    
-    default_cache_dir = get_settings().default_cache_dir
-    cache_dirpath = default_cache_dir / f"{accession_id}/files"
-    cache_dirpath.mkdir(exist_ok=True, parents=True)
-    file_list_fpath = cache_dirpath / "all_files.json"
+def empiar_file_url(accession_id: str, path: str) -> str:
+    """
+    The URL of a file of an entry. The path is relative to the entry, as in the
+    file list of its RO-Crate, e.g. `data/tomograms/a.mrc`.
+    """
+    return f"{EMPIAR_BASE_URL}{_entry_number(accession_id)}/{path}"
 
-    accession_no = accession_id.split("-")[1]
 
-    if file_list_fpath.exists():
-        with open(file_list_fpath) as fh:
-            model_data = json.load(fh)
-            list_of_files = EMPIARFileList.model_validate(model_data) # type: ignore
-    else:
-        list_of_files = get_list_of_empiar_files(accession_no)
-        with open(file_list_fpath, "w") as fh:
-            model_json_str = list_of_files.model_dump_json(indent=2) # type: ignore
-            fh.write(model_json_str)
-
-    return list_of_files
+def empiar_ftp_path(accession_id: str, path: str) -> str:
+    return f"/empiar/world_availability/{_entry_number(accession_id)}/{path}"
 
 
 def download_file_from_empiar(
-    accession_id: str, 
-    file_name: str
+    accession_id: str,
+    file_path: str
 ) -> str:
 
-    accession_no = accession_id.split("-")[1]
-    empiar_path = f"{accession_no}/data/{file_name}"
-    url = f"{EMPIAR_BASE_URL}{empiar_path}"
-    
-    file_type = Path(file_name).suffix[1:]
+    url = empiar_file_url(accession_id, file_path)
+
+    file_type = Path(file_path).suffix[1:]
     temp_fd, local_path = tempfile.mkstemp(suffix=f".{file_type}", prefix=f"{file_type}_")
-    
+
     try:
         os.close(temp_fd)
-        urllib.request.urlretrieve(url, local_path)
+        with_retries(lambda: urllib.request.urlretrieve(url, local_path), f"Downloading {url}")
         return local_path
     except Exception as e:
         try:

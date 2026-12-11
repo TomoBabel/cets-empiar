@@ -50,5 +50,9 @@ def validate_cets(
         return
 
     for region in dataset_dict["regions"]:
-        if (tomograms := region["tomograms"]) is not None and (annotations := region["annotations"]) is not None:
-            validate_cets_annotations(tomograms, annotations)
+        points = [
+            annotation for annotation in region["annotations"] or []
+            if annotation["annotation_type"] == "point_set_3D"
+        ]
+        if (tomograms := region["tomograms"]) is not None and points:
+            validate_cets_annotations(tomograms, points)

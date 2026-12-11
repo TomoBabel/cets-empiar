@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     )
     
     default_cets_output_dir: Path = Field(Path(__file__).parents[1] / "output/CETS")
+    default_modification_config_dir: Path = Field(Path(__file__).parents[1] / "output/modification_config")
     default_cache_dir: Path = Path.home() / ".cache" / "cets-empiar"
 
 

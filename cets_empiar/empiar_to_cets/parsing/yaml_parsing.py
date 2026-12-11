@@ -1,89 +1,68 @@
-import re
 import yaml
 
 from pathlib import Path
-from pydantic import BaseModel
-from typing import Optional, List
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
-class MovieMetadata(BaseModel):
-    label: str
-    file_pattern: str
+ID_PLACEHOLDER = "{id}"
+
+# The fields naming files, in processing order.
+FILE_FIELDS = ("frames", "metadata", "tilt_series", "tilt_angles", "tomogram", "segmentation")
+# These describe images, and are not images themselves.
+METADATA_FIELDS = ("metadata", "tilt_angles")
+# These may match several files; the others must match one.
+MULTI_FILE_FIELDS = ("frames", "segmentation")
 
 
-class MovieStack(BaseModel):
-    label: str
-    file_pattern: str
+class SpecimenDefinition(BaseModel):
+    """The files of one specimen, which becomes one CETS region."""
 
+    model_config = ConfigDict(extra="forbid")
 
-class TiltSeriesMetadata(BaseModel):
-    label: str
-    file_pattern: str
-
-
-class TiltSeries(BaseModel):
-    label: str
-    file_pattern: str
-
-
-class Alignment(BaseModel):
-    label: str
-    file_pattern: str
-
-
-class Tomogram(BaseModel):
-    label: str
-    file_pattern: str
-
-
-class Annotation(BaseModel):
-    label: str
-    annotation_type: str
-    file_name: str
-    image_name: Optional[str] = None
-    tomogram_column: Optional[str] = None
-    default_coordinate_system: Optional[str] = None
-
-
-# TODO: should metadata be a list? In what circumstances will there be multiple files, and what formats?
-class RegionDefinition(BaseModel):
     name: str
-    movie_metadata: Optional[MovieMetadata] = None
-    movie_stacks: Optional[List[MovieStack]] = None
-    tilt_series_metadata: Optional[TiltSeriesMetadata] = None
-    tilt_series: Optional[List[TiltSeries]] = None
-    alignments: Optional[Alignment] = None
-    tomograms: Optional[List[Tomogram]] = None 
-    annotations: Optional[List[Annotation]] = None
-    metadata_file: Optional[Path] = None
-    tomogram_file_pattern: Optional[str] = None
-    tilt_series_file_pattern: Optional[str] = None
-    movie_stack_file_pattern: Optional[str] = None
-    movie_stack_filter_pattern: Optional[str] = None
+    frames: str | None = None
+    metadata: str | None = None # an mdoc file of the tilt series
+    tilt_series: str | None = None
+    tilt_angles: str | None = None # a .rawtlt file: one angle for each section of tilt_series
+    tomogram: str | None = None
+    segmentation: str | None = None
+
+    def patterns(self) -> dict[str, str]:
+        return {name: getattr(self, name) for name in FILE_FIELDS if getattr(self, name)}
+
+    @model_validator(mode="after")
+    def check_patterns(self):
+        patterns = self.patterns()
+        if not set(patterns) - set(METADATA_FIELDS):
+            raise ValueError(f"specimen '{self.name}' names no image files")
+        if self.tilt_angles and not self.tilt_series:
+            raise ValueError(f"specimen '{self.name}' has tilt_angles but no tilt_series")
+
+        templated = [name for name, pattern in patterns.items() if ID_PLACEHOLDER in pattern]
+        if ID_PLACEHOLDER in self.name and not templated:
+            raise ValueError(f"specimen '{self.name}' has {{id}} in its name but in none of its files")
+        if templated and ID_PLACEHOLDER not in self.name:
+            raise ValueError(f"specimen '{self.name}' uses {{id}} in {templated} but not in its name")
+        return self
 
 
+class EntryDefinition(BaseModel):
 
-def load_empiar_definition_yaml(
-        yaml_path: Path, 
-) -> tuple[dict, str]:
-    
-    with open(yaml_path) as f:
-        yaml_dict = yaml.safe_load(f)
-    accession_id = yaml_dict["accession_id"]
+    model_config = ConfigDict(extra="forbid")
 
-    if not re.match(r'^EMPIAR-\d+$', accession_id):
-        raise ValueError(f"Invalid EMPIAR accession ID format: {accession_id}")
-    
-    return yaml_dict, accession_id   
+    accession_id: str = Field(pattern=r"^EMPIAR-\d+$")
+    specimens: list[SpecimenDefinition] = Field(min_length=1)
 
 
-def parse_regions(
-        definition_dict: dict,
-) -> list[RegionDefinition]:
-    
-    regions = []
-    for region in definition_dict["regions"]:
-        region_definition = RegionDefinition.model_validate(region)
-        regions.append(region_definition)
-    
-    return regions
+def load_empiar_definition(yaml_path: Path) -> EntryDefinition:
+    """
+    Read a definition file, which says which files make up each specimen.
+
+    Paths are written as in the file list of the entry's RO-Crate (e.g.
+    `data/tomograms/a.mrc`). `*` matches within one folder or file name. With
+    `{id}` in a specimen's name, its block describes one specimen for each value
+    of `{id}` found among the files; without it, the block describes one specimen.
+    """
+
+    with open(yaml_path, encoding="utf-8") as f:
+        return EntryDefinition.model_validate(yaml.safe_load(f))

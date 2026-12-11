@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from cets_empiar.empiar_to_cets.parsing import metadata_parsing
-from cets_empiar.empiar_to_cets.utils.empiar_utils import download_file_from_empiar
+from cets_empiar.empiar_to_cets.utils.empiar_utils import download_file_from_empiar, with_retries
 from cets_empiar.utils import make_local_data_path
 
 
@@ -41,20 +41,20 @@ def load_alignment_from_json(filepath: str) -> dict[str, Any]:
 
 def load_mdoc_file(
     accession_id: str, 
-    file_pattern: str,
-    mdoc_label: str,
+    file_path: str,
 ) -> metadata_parsing.MdocFile:
     
+    # Cached by file path, so that a changed definition reads the file it names.
     local_data_path = make_local_data_path(
         accession_id, 
         file_type="mdoc", 
-        file_label=mdoc_label
+        file_label=file_path.replace("/", "__")
     )
     
     if local_data_path.exists():
         return load_mdoc_from_json(str(local_data_path))
 
-    temp_mdoc_path = download_file_from_empiar(accession_id, file_pattern)
+    temp_mdoc_path = download_file_from_empiar(accession_id, file_path)
     
     try:
         mdoc = metadata_parsing.parse_mdoc_file(
@@ -69,8 +69,35 @@ def load_mdoc_file(
         Path(temp_mdoc_path).unlink()
 
 
+def load_rawtlt_file(
+    accession_id: str,
+    file_path: str,
+) -> list[float]:
+    """The tilt angle of each section of a stack, from the .rawtlt file beside it."""
+
+    local_data_path = make_local_data_path(
+        accession_id,
+        file_type="rawtlt",
+        file_label=file_path.replace("/", "__")
+    )
+
+    if local_data_path.exists():
+        return json.loads(local_data_path.read_text())
+
+    temp_rawtlt_path = download_file_from_empiar(accession_id, file_path)
+
+    try:
+        angles = metadata_parsing.parse_rawtlt_file(temp_rawtlt_path)
+        local_data_path.write_text(json.dumps(angles))
+
+        return angles
+
+    finally:
+        Path(temp_rawtlt_path).unlink()
+
+
 def load_xf_file(
-    accession_id: str, 
+    accession_id: str,
     file_pattern: str,
     xf_label: str,
 ) -> dict[str, Any]:
@@ -107,9 +134,13 @@ def read_mrc_header(
 
     ftp_url = "ftp.ebi.ac.uk"
 
-    ftp_fs = filesystem('ftp', host=ftp_url)
-    with ftp_fs.open(filepath, "rb") as f:
-        header_data = f.read(1024)
+    def read_header() -> bytes:
+        # A new connection each time: a cached one that has failed stays failed.
+        ftp_fs = filesystem('ftp', host=ftp_url, skip_instance_cache=True)
+        with ftp_fs.open(filepath, "rb") as f:
+            return f.read(1024)
+
+    header_data = with_retries(read_header, f"Reading the header of {filepath}")
     
     # Parse MRC header - according to MRC2014 format - https://www.ccpem.ac.uk/mrc-format/mrc2014/
     # TODO: other MRC formats

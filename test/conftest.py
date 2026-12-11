@@ -1,3 +1,4 @@
+import json
 import pytest
 import shutil
 from pathlib import Path
@@ -28,3 +29,27 @@ def cleanup_test_cache():
     
     yield 
     
+
+@pytest.fixture
+def write_empiar_crate(tmp_path):
+    """Write the parts of a minimal RO-Crate that the converter reads."""
+
+    def write(paths, accession_id="EMPIAR-99999"):
+        columns = {"file_path": "http://bia/filePath", "dataset": "http://schema.org/isPartOf"}
+        graph = [
+            {"@id": "./", "@type": ["Dataset", "bia:Study"], "accessionId": accession_id},
+            {"@id": "file_list.tsv", "@type": ["File", "bia:FileList"], "tableSchema": {"@id": "_:ts0"}},
+            {"@id": "_:ts0", "@type": ["csvw:Schema"], "column": [{"@id": f"_:{name}"} for name in columns]},
+        ]
+        graph += [
+            {"@id": f"_:{name}", "@type": ["csvw:Column"], "columnName": name, "propertyUrl": url}
+            for name, url in columns.items()
+        ]
+        directory = tmp_path / "minimal"
+        directory.mkdir(exist_ok=True)
+        (directory / "ro-crate-metadata.json").write_text(json.dumps({"@graph": graph}))
+        rows = ["file_path\tdataset"] + [f"{path}\t#d0" for path in paths]
+        (directory / "file_list.tsv").write_text("\n".join(rows) + "\n")
+        return directory
+
+    return write

@@ -4,6 +4,7 @@ from pathlib import Path
 from rich.logging import RichHandler
 from typing import Annotated, Optional
 
+from cets_empiar.cets_ro_crate_modification import modification_config_generation
 from cets_empiar.empiar_to_cets import empiar_conversion
 from cets_empiar.settings import get_settings
 from cets_empiar.thumbnails import cets_data_thumbnail_generation
@@ -33,6 +34,15 @@ def convert_empiar_to_cets(
             help="Path to EMPIAR definition yaml file."
         )
     ], 
+    crate_path: Annotated[
+        Path,
+        typer.Option(
+            "--crate-path",
+            "-crp",
+            case_sensitive=False,
+            help="Directory of the minimal RO-Crate for the entry, which lists its files."
+        )
+    ],
     cets_output_dir: Annotated[
         Optional[Path], 
         typer.Option(
@@ -44,7 +54,7 @@ def convert_empiar_to_cets(
     ] = settings.default_cets_output_dir
 ):
     
-    empiar_conversion.convert_empiar_entry_to_cets(definition_path, cets_output_dir)
+    empiar_conversion.convert_empiar_entry_to_cets(definition_path, crate_path, cets_output_dir)
 
 
 @cets_empiar.command("create-thumbnails")
@@ -129,6 +139,41 @@ def validate_cets_data(
 ): 
     
     validation.validate_cets(cets_path)
+
+
+@cets_empiar.command("cets-to-roc-mod")
+def create_modification_config(
+    cets_path: Annotated[
+        Path,
+        typer.Option(
+            "--cets-path",
+            "-cp",
+            case_sensitive=False,
+            help="Path to the CETS dataset json file."
+        )
+    ],
+    crate_path: Annotated[
+        Path,
+        typer.Option(
+            "--crate-path",
+            "-crp",
+            case_sensitive=False,
+            help="Directory of the minimal RO-Crate for the same entry."
+        )
+    ],
+    output_path: Annotated[
+        Optional[Path],
+        typer.Option(
+            "--output-path",
+            "-o",
+            case_sensitive=False,
+            help="Path for the modification config yaml. If not provided, will be saved in default output directory."
+        )
+    ] = None,
+):
+    """Write a ro-crate-ingest modification config assigning the images and specimen tracks of a CETS dataset."""
+
+    modification_config_generation.generate_modification_config(cets_path, crate_path, output_path)
 
 
 if __name__ == "__main__":

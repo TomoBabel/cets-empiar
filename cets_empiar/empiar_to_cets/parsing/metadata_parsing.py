@@ -1,11 +1,8 @@
 import inflection
 import logging
-import parse
 import re
 from pydantic import BaseModel, Field
 from typing import Any, List, Union
-
-from cets_empiar.empiar_to_cets.utils import empiar_utils
 
 logger = logging.getLogger(__name__)
 
@@ -77,8 +74,30 @@ class MdocFile(BaseModel):
         return matches
 
 
+def parse_rawtlt_file(
+    filepath: str,
+) -> list[float]:
+    """
+    Parse an IMOD .rawtlt file: one tilt angle in degrees per line, in the order
+    of the sections of its stack. A line that is not a number is an error, since
+    skipping it would move every later angle onto the wrong section.
+    """
+
+    with open(filepath, 'r') as f:
+        lines = f.read().rstrip().splitlines()
+
+    angles = []
+    for number, line in enumerate(lines, start=1):
+        try:
+            angles.append(float(line))
+        except ValueError:
+            raise ValueError(f"Line {number} of {filepath} is not a tilt angle: {line!r}")
+
+    return angles
+
+
 def parse_xf_file(
-    filepath: str, 
+    filepath: str,
 ) -> dict[str, Any]:
     """
     Parse an .xf file and return a dictionary with projection alignments 
@@ -279,36 +298,7 @@ def parse_mdoc_file(filepath: str, json_output_path: str | None = None) -> MdocF
     )
 
 
-def match_mdoc_path_to_empiar(
-    mdoc_subframe_path: str,
-    filter_pattern: str,
-    file_pattern: str,
-    empiar_files: empiar_utils.EMPIARFileList,
-) -> tuple[str, tuple]:
-    """
-    Match an mdoc SubFramePath to an EMPIAR file.
-    
-    Args:
-        mdoc_subframe_path: Path from mdoc (e.g., "\\struct\\...\\TS_006_00001_-0.0.tif")
-        filter_pattern: Pattern to extract variables from end of mdoc path (e.g., "TS_006_{}_{}.tif")
-        file_pattern: Pattern to construct EMPIAR path (e.g., "Control/frames/TS_006_{}_{}.tif")
-        empiar_files: List of EMPIAR files to search
-        
-    Returns:
-        Matching EMPIAR file path, values from subframe path that match pattern
-    """
+def frame_file_name(sub_frame_path: str) -> str:
+    """The file name in an mdoc SubFramePath, which is often a Windows path."""
 
-    normalized_mdoc_path = re.sub(r'[\\]+', '/', mdoc_subframe_path)
-    
-    result = parse.parse(filter_pattern, normalized_mdoc_path.split("/")[-1])
-    
-    if result is None:
-        raise ValueError(f"MDOC SubFramePath '{normalized_mdoc_path}' does not match filter pattern '{filter_pattern}'")
-    
-    expected_empiar_path = file_pattern.format(*result.fixed)
-    
-    for file in empiar_files.files:
-        if str(file.path) == expected_empiar_path:
-            return str(file.path), result.fixed
-    
-    raise ValueError(f"No EMPIAR file found matching expected path '{expected_empiar_path}' derived from MDOC SubFramePath '{normalized_mdoc_path}'")
+    return re.split(r"[\\/]+", sub_frame_path)[-1]

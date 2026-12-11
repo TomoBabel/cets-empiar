@@ -215,6 +215,7 @@
               "ctf_metadata": null,
               "path": null,
               "section": 0,
+              "id": "TestRegion_TS_001_tilt_image_000",
               "movie_stack_id": "TestRegion_TS_001_movie_stack_000"
             },
             {
@@ -227,6 +228,7 @@
               "ctf_metadata": null,
               "path": null,
               "section": 1,
+              "id": "TestRegion_TS_001_tilt_image_001",
               "movie_stack_id": "TestRegion_TS_001_movie_stack_001"
             },
             {
@@ -239,6 +241,7 @@
               "ctf_metadata": null,
               "path": null,
               "section": 2,
+              "id": "TestRegion_TS_001_tilt_image_002",
               "movie_stack_id": "TestRegion_TS_001_movie_stack_002"
             }
           ],
@@ -257,17 +260,17 @@
               "axes": [
                 {
                   "name": "default voxel axis X",
-                  "axis_unit": "voxel",
+                  "axis_unit": "pixel",
                   "axis_type": "array"
                 },
                 {
                   "name": "default voxel axis Y",
-                  "axis_unit": "voxel",
+                  "axis_unit": "pixel",
                   "axis_type": "array"
                 },
                 {
                   "name": "default voxel axis Z",
-                  "axis_unit": "voxel",
+                  "axis_unit": "pixel",
                   "axis_type": "array"
                 }
               ]
